@@ -1,0 +1,38 @@
+# gittree: notes for agents
+
+gittree is a git graph viewer and toolbox served on localhost. Users usually open it inside T3 Code's preview pane through a project action. This repo is **public** (github.com/dkuzmyk/gittree).
+
+## Layout
+
+- `gittree.mjs`: the HTTP server, Node 18+ with no dependencies. It handles git reads (`git()`, using `execFile` and `GIT_OPTIONAL_LOCKS=0`), write actions (the `OPS` table, run one at a time through `runAction()`), polling plus server-sent events for live updates, idle auto-exit, and stop-from-page.
+- `ui/index.html`: the page shell. The server fills in the `gittree-token` and `gittree-readonly` meta tags at serve time.
+- `ui/app.js`: the client. It covers graph lane layout (`computeLayout`), virtual scrolling (`render`), sidebar, details and changes panels, context menus, the command palette, and the output log.
+- `ui/ui.js`: the generic building blocks: `openMenu`, `dialog`, `confirmDialog`, `palette`, `splitArgs`.
+- `ui/app.css`: theme tokens, with light and dark mode via `prefers-color-scheme`.
+
+## Rules
+
+- **Zero dependencies and no build step.** Plain ES modules served as-is. Don't add npm packages.
+- **Never run git through a shell.** Use `execFile` or `spawn` with an argument list. Validate every input in the op itself: `str()` refuses values starting with `-`, ref names go through `git check-ref-format`, and targets must be existing refs or hashes (`target()`).
+- **Every write op needs the token check.** Mutating endpoints live only under `POST /api/action` (token header, JSON body, same origin). Keep it that way.
+- **Write commands must never block on a person.** `WRITE_ENV` sets `GIT_EDITOR=true` and no pager. Network commands run in a detached session so ssh can't prompt. Add `--no-edit` and similar flags where git would otherwise ask.
+- **The log scope matters.** "All branches" uses `--branches --remotes --tags HEAD`, never `--all`. T3 writes hundreds of `refs/t3/*` checkpoint commits that would bury the history.
+- **Escape everything from git** (commit messages, ref names, paths) with `esc()` before it goes into HTML.
+- **Public repo hygiene:**
+  - Before committing, make sure no personal paths, machine names, emails, IP addresses, or private project or client names get in.
+  - Screenshots come only from a made-up demo repo.
+  - Commit with the GitHub no-reply email that's already set in this repo's local git config.
+
+## Testing
+
+- Syntax: `node --check gittree.mjs ui/app.js ui/ui.js`
+- Run it against a throwaway repo, not a real project: `node gittree.mjs /path/to/test-repo --port 4791`.
+- Test actions with `curl`. Read the token from the page: `curl -s localhost:4791/ | grep -o 'gittree-token" content="[^"]*'`. Then send `POST /api/action` with the headers `content-type: application/json` and `x-gittree-token: <token>`, and a body like `{"op":"...","args":{...}}`.
+- For UI checks, drive a headless Chrome through the DevTools protocol (`Page.captureScreenshot`). Plain `--screenshot` hangs, because the live-update stream never goes idle.
+
+## Releasing
+
+1. Bump the version in both `gittree.mjs` (`VERSION`) and `package.json`.
+2. Update every `#vX.Y.Z` in `README.md` (the npx and `npm install -g` commands, and the share message) to the new tag.
+3. Commit, then tag `vX.Y.Z` and push the commit and the tag.
+4. Create a GitHub release for the tag with a short list of what changed.
