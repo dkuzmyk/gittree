@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="gittree-token" content="">
+  <meta name="gittree-readonly" content="">
+  <title>gittree</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='%234f9cf7' stroke-width='1.6'%3E%3Cpath d='M4 2v12M4 9c0-3 8-2 8-5'/%3E%3Ccircle cx='4' cy='12.5' r='1.6' fill='%234f9cf7'/%3E%3Ccircle cx='12' cy='3.5' r='1.6' fill='%234f9cf7'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" id="toggleSidebar" title="Branches (b)" aria-label="Toggle branches">
+      <svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+    </button>
+    <div class="repo">
+      <span class="repo-name" id="repoName">…</span>
+      <span class="head-pill" id="headPill"></span>
+    </div>
+    <div class="spacer"></div>
+    <div class="actions write-only" id="actions">
+      <button class="tb-btn" id="btnFetch" title="Fetch all remotes (git fetch --all --prune)">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 13h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Fetch</span>
+      </button>
+      <button class="tb-btn" id="btnPull" title="Pull current branch (fast-forward only)">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10m0 0l-4-4m4 4l4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Pull</span><b class="tb-count" id="pullCount"></b>
+      </button>
+      <button class="tb-btn" id="btnPush" title="Push current branch">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3m0 0L4 7m4-4l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Push</span><b class="tb-count" id="pushCount"></b>
+      </button>
+    </div>
+    <select id="scope" title="Which history to show">
+      <option value="all">All branches</option>
+      <option value="local">Local branches</option>
+      <option value="head">Current branch</option>
+    </select>
+    <div class="search">
+      <input id="search" type="search" placeholder="Search  /" autocomplete="off" spellcheck="false">
+      <span class="search-count" id="searchCount"></span>
+    </div>
+    <button class="tb-btn kbd-btn" id="btnPalette" title="Commands (Ctrl/⌘+K)"><span class="kbd">⌘K</span></button>
+    <button class="icon-btn" id="btnLog" title="Output log (o)" aria-label="Output log">
+      <svg viewBox="0 0 16 16" width="15" height="15"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.5l2 1.5-2 1.5M8.5 10H11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="dot-badge" id="logBadge" hidden></span>
+    </button>
+    <span class="live" id="live" title="Live: updates when refs or files change"></span>
+    <button class="icon-btn" id="btnStop" title="Stop the gittree server" aria-label="Stop server">
+      <svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 2v5.5M4.6 4.2a5 5 0 1 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="banner" id="banner" hidden></div>
+
+  <div class="layout" id="layout">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="graph-pane">
+      <div class="col-head" id="colHead">
+        <span class="c-graph">Graph</span>
+        <span class="c-msg">Description</span>
+        <span class="c-author">Author</span>
+        <span class="c-date">Date</span>
+        <span class="c-hash">Commit</span>
+      </div>
+      <div class="scroller" id="scroller">
+        <div class="spacer-y" id="spacerY"></div>
+        <div class="rows" id="rows"></div>
+      </div>
+      <div class="empty" id="empty" hidden></div>
+    </main>
+    <section class="details" id="details" hidden></section>
+  </div>
+  <section class="log" id="log" hidden>
+    <div class="log-head"><b>Output</b><span class="muted" id="logHint">git commands run from this page</span><span class="spacer"></span><button class="btn btn-sm" id="logClear">Clear</button><button class="icon-btn" id="logClose" aria-label="Close output">✕</button></div>
+    <div class="log-body" id="logBody"></div>
+  </section>
+  <div class="toast" id="toast" hidden></div>
+  <div class="stopped" id="stopped" hidden>
+    <div><b>gittree stopped</b><p>Run the Git tree action (or <code>node gittree.mjs</code>) to start it again.</p></div>
+  </div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
