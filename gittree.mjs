@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, 'ui');
 const APP_ID = 'gittree';
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 
 // ---------- args ----------
 function parseArgs(argv) {
@@ -760,6 +760,17 @@ function openBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* ignore */ }
 }
 
+function samePath(a, b) {
+  const norm = (p) => path.resolve(String(p));
+  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+// Worktrees of one repo share its common git dir.
+async function sameRepo(a, b) {
+  const commonDir = async (dir) => path.resolve(dir, (await git(['rev-parse', '--git-common-dir'], { cwd: dir })).trim());
+  try { return samePath(await commonDir(a), await commonDir(b)); } catch { return false; }
+}
+
 async function main() {
   try {
     repoRoot = await resolveRepo(opts.dir);
@@ -769,16 +780,31 @@ async function main() {
   }
   server.on('error', async (err) => {
     if (err.code !== 'EADDRINUSE') { console.error(err); process.exit(1); }
-    // Port taken. If it's already a gittree, just point at it (e.g. a second worktree of the same project).
+    // Port taken. If it's a gittree for this repo, point at it, so running the T3 action twice is harmless.
+    let other = null;
     try {
       const r = await fetch(`http://127.0.0.1:${opts.port}/api/ping`);
       const j = await r.json();
-      if (j.app === APP_ID) {
-        console.log(`gittree is already running on http://localhost:${opts.port} (${j.root})`);
-        process.exit(0);
-      }
+      if (j.app === APP_ID) other = j;
     } catch { /* not ours */ }
-    console.error(`gittree: port ${opts.port} is in use by another program; pass --port <n>`);
+    if (!other) {
+      console.error(`gittree: port ${opts.port} is in use by another program; pass --port <n>`);
+      process.exit(1);
+    }
+    const url = `http://localhost:${opts.port}`;
+    if (samePath(other.root, repoRoot)) {
+      console.log(`gittree is already running on ${url} (${repoRoot})`);
+      process.exit(0);
+    }
+    // Another worktree of the same repo shares branches and history, so reuse it. A different repo is a
+    // mistake (usually one port copied into several projects' actions): the preview would show the wrong project.
+    if (await sameRepo(other.root, repoRoot)) {
+      console.log(`gittree is already running on ${url} for another worktree of this repo (${other.root}); ` +
+        `pass --port <n> to see this worktree's uncommitted changes`);
+      process.exit(0);
+    }
+    console.error(`gittree: port ${opts.port} is already used by gittree for a different repo (${other.root}); ` +
+      `pass --port <n> to run one for ${repoRoot}`);
     process.exit(1);
   });
   server.listen(opts.port, opts.host, () => {
