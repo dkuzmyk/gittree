@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="gittree-token" content="">
+  <title>gittree</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='%234f9cf7' stroke-width='1.6'%3E%3Cpath d='M4 2v12M4 9c0-3 8-2 8-5'/%3E%3Ccircle cx='4' cy='12.5' r='1.6' fill='%234f9cf7'/%3E%3Ccircle cx='12' cy='3.5' r='1.6' fill='%234f9cf7'/%3E%3C/g%3E%3C/svg%3E">
+  <!-- Served at / and self-contained: the app's files live under /r/<id>/. -->
+  <style>
+    :root {
+      --bg: #fbfbfa; --bg-2: #f3f3f1; --fg: #1d1d1b; --fg-2: #5d5d58; --fg-3: #8c8c86; --border: #e2e2de; --accent: #2f6fd6;
+      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #161616; --bg-2: #1c1c1c; --fg: #e6e6e3; --fg-2: #a3a39e; --fg-3: #6f6f6a; --border: #2a2a2a; --accent: #6ea8fe;
+        color-scheme: dark;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #161616; --bg-2: #1c1c1c; --fg: #e6e6e3; --fg-2: #a3a39e; --fg-3: #6f6f6a; --border: #2a2a2a; --accent: #6ea8fe;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { height: 100%; margin: 0; }
+    body { background: var(--bg); color: var(--fg); font: 13px/1.5 var(--sans); display: grid; place-items: center; padding: 24px 16px; }
+    .wrap { width: 100%; max-width: 420px; text-align: center; opacity: 0; animation: show .2s ease .15s forwards; }
+    @keyframes show { to { opacity: 1; } }
+    .spin {
+      width: 26px; height: 26px; margin: 0 auto 14px; border-radius: 50%;
+      border: 2.5px solid var(--border); border-top-color: var(--accent); animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+    .title { font-size: 14px; font-weight: 600; }
+    .hint { color: var(--fg-2); margin: 6px 0 0; }
+    .more { margin-top: 20px; text-align: left; }
+    .more p { color: var(--fg-3); font-size: 12px; margin: 0 0 6px; }
+    .list { display: flex; flex-direction: column; gap: 6px; }
+    .list a {
+      display: block; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2);
+      color: var(--fg); text-decoration: none; min-width: 0;
+    }
+    .list a:hover, .list a:focus-visible { border-color: var(--accent); outline: none; }
+    .list b { display: block; font-weight: 600; }
+    .list span { display: block; color: var(--fg-3); font: 11px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .error .spin { display: none; }
+  </style>
+</head>
+<body>
+  <main class="wrap" id="wrap" aria-live="polite">
+    <div class="spin" aria-hidden="true"></div>
+    <div class="title" id="title">Opening gittree…</div>
+    <p class="hint" id="hint" hidden>Waiting for the Git tree action to say which repo to show.</p>
+    <div class="more" id="more" hidden>
+      <p>Or open one now:</p>
+      <div class="list" id="list"></div>
+    </div>
+  </main>
+  <script type="module">
+    // Which repo to show isn't in the URL: T3 opens the same address for every project. The server knows
+    // which repo's action ran last, or waits a few seconds for it, and this page then moves to /r/<id>/.
+    const $ = (id) => document.getElementById(id);
+    const base = location.pathname.replace(/[^/]*$/, '');
+    const repoUrl = (id) => `${base}r/${encodeURIComponent(id)}/`;
+
+    function fail(title, hint) {
+      $('wrap').classList.add('error');
+      $('title').textContent = title;
+      $('hint').textContent = hint;
+      $('hint').hidden = false;
+    }
+
+    async function showRepos() {
+      try {
+        const { repos } = await (await fetch('api/repos', { cache: 'no-store' })).json();
+        if (!repos.length) return;
+        $('list').replaceChildren(...repos.map((r) => {
+          const a = document.createElement('a');
+          a.href = repoUrl(r.id);
+          const name = document.createElement('b');
+          name.textContent = r.name;
+          const where = document.createElement('span');
+          where.textContent = r.root;
+          where.title = r.root;
+          a.append(name, where);
+          return a;
+        }));
+        $('hint').hidden = false;
+        $('more').hidden = false;
+      } catch { /* the main request reports problems */ }
+    }
+
+    const later = setTimeout(showRepos, 1500);
+    try {
+      const r = await fetch('api/next', { cache: 'no-store' });
+      const { id } = await r.json();
+      clearTimeout(later);
+      if (id) location.replace(repoUrl(id));
+      else fail('No repos are open', 'Run the Git tree action in a project, or start gittree in a repo.');
+    } catch {
+      clearTimeout(later);
+      fail('gittree isn’t running', 'Run the Git tree action (or node gittree.mjs) to start it, then reload.');
+    }
+  </script>
+</body>
+</html>

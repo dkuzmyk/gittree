@@ -259,7 +259,9 @@ async function pushBranch(name, { force = false } = {}) {
 }
 
 async function stopServer() {
-  if (!await confirmDialog('Stop the gittree server?', 'This page stops working until you start it again (Git tree action, or <code>node gittree.mjs</code>).', { confirm: 'Stop server', danger: true })) return;
+  const others = (state.repo?.openRepos || 1) - 1;
+  const alsoOthers = others > 0 ? ` It's also showing ${others} other repo${others > 1 ? 's' : ''}, which stop${others > 1 ? '' : 's'} too.` : '';
+  if (!await confirmDialog('Stop the gittree server?', `This page stops working until you start it again (Git tree action, or <code>node gittree.mjs</code>).${alsoOthers}`, { confirm: 'Stop server', danger: true })) return;
   try {
     await fetch('api/action', { method: 'POST', headers: { 'content-type': 'application/json', 'x-gittree-token': TOKEN }, body: JSON.stringify({ op: 'shutdown' }) });
   } catch { /* it's going away */ }

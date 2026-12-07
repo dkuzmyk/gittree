@@ -3,10 +3,14 @@
 // Zero dependencies: needs Node 18+ and git on PATH. Works on Windows, macOS and Linux.
 //
 //   node gittree.mjs [repoDir] [--port 4780] [--host 127.0.0.1] [--open] [--read-only] [--idle 30]
+//
+// One server shows any number of repos, each at /r/<id>/. Running gittree again while one is already on
+// the port adds this repo to it, so every project can share one port (and one T3 action).
 
 import http from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, 'ui');
 const APP_ID = 'gittree';
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 
 // ---------- args ----------
 function parseArgs(argv) {
@@ -78,9 +82,70 @@ const WRITE_ENV = {
 };
 const GIT_FLAGS = ['-c', 'core.quotepath=off', '-c', 'color.ui=false', '-c', 'log.showSignature=false'];
 
-let repoRoot = opts.dir;
+// ---------- repos ----------
+// Every request and poll runs inside repoScope.run(repo, ...), so git() and runGit() know which repo
+// they're working on without passing it through every function.
+const repoScope = new AsyncLocalStorage();
+const activeRepo = () => repoScope.getStore();
+const repos = new Map(); // id -> repo
+const MAX_REPOS = 64;
 
-function git(args, { cwd = repoRoot, allowFail = false, maxBuffer = 128 * 1024 * 1024 } = {}) {
+function samePath(a, b) {
+  const norm = (p) => path.resolve(String(p));
+  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
+}
+
+// Readable and stable across restarts, so a reloaded page finds its repo again: "<folder>-<hash of path>".
+function repoId(root) {
+  const slug = path.basename(root).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40) || 'repo';
+  const key = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
+  return `${slug}-${createHash('sha1').update(key).digest('hex').slice(0, 6)}`;
+}
+
+const repoWaiters = new Set(); // pages on / waiting to hear which repo was just opened
+
+// Adds a repo (or finds it) and marks it as the one most recently opened.
+function openRepo(root) {
+  const id = repoId(root);
+  let repo = repos.get(id);
+  if (!repo) {
+    if (repos.size >= MAX_REPOS) {
+      const idle = [...repos.values()].filter((r) => r.clients.size === 0).sort((a, b) => a.openedAt - b.openedAt)[0];
+      if (!idle) throw httpError(503, `gittree already has ${MAX_REPOS} repos open`);
+      repos.delete(idle.id);
+    }
+    repo = {
+      id, root, name: path.basename(root), clients: new Set(),
+      lastRefsSig: null, lastStatusSig: null, polling: false, tick: 0, writeQueue: Promise.resolve(), openedAt: 0,
+    };
+    repos.set(id, repo);
+  }
+  repo.openedAt = Date.now();
+  for (const wake of repoWaiters) wake(repo);
+  repoWaiters.clear();
+  return repo;
+}
+
+const latestRepo = () => [...repos.values()].sort((a, b) => b.openedAt - a.openedAt)[0] || null;
+
+// T3 opens the preview the moment the action starts, usually before that action has told us which repo
+// it's for (npx alone takes a second or two to start). So the page on / asks here and waits for it.
+const JUST_OPENED_MS = 1500;
+const WAIT_FOR_OPEN_MS = 8000;
+function nextRepo() {
+  const latest = latestRepo();
+  if (latest && Date.now() - latest.openedAt < JUST_OPENED_MS) return Promise.resolve(latest);
+  return new Promise((resolve) => {
+    const wake = (repo) => { clearTimeout(timer); resolve(repo); };
+    const timer = setTimeout(() => { repoWaiters.delete(wake); resolve(latestRepo()); }, WAIT_FOR_OPEN_MS);
+    repoWaiters.add(wake);
+  });
+}
+
+const repoList = () => [...repos.values()].sort((a, b) => b.openedAt - a.openedAt)
+  .map((r) => ({ id: r.id, name: r.name, root: r.root }));
+
+function git(args, { cwd = activeRepo()?.root, allowFail = false, maxBuffer = 128 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     execFile('git', [...GIT_FLAGS, ...args], { cwd, env: GIT_ENV, maxBuffer, windowsHide: true, encoding: 'utf8' },
       (err, stdout, stderr) => {
@@ -100,7 +165,7 @@ function runGit(args) {
   return new Promise((resolve) => {
     const network = NETWORK_CMDS.has(args[0]);
     const child = spawn('git', [...GIT_FLAGS, ...args], {
-      cwd: repoRoot,
+      cwd: activeRepo().root,
       env: WRITE_ENV,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -178,7 +243,7 @@ async function getRefs() {
     else if (line.startsWith('prunable')) cur.prunable = true;
   }
   const norm = (p) => path.resolve(p).toLowerCase();
-  for (const w of worktrees) w.current = norm(w.path) === norm(repoRoot);
+  for (const w of worktrees) w.current = norm(w.path) === norm(activeRepo().root);
 
   const headHash = headOut.trim() || null;
   const headBranch = symOut.trim() || null;
@@ -204,7 +269,7 @@ function parseTrack(track) {
 async function getRepoState(status) {
   const names = ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
   const out = await git(['rev-parse', ...names.flatMap((n) => ['--git-path', n])], { allowFail: true });
-  const paths = out.split('\n').filter(Boolean).map((p) => path.resolve(repoRoot, p));
+  const paths = out.split('\n').filter(Boolean).map((p) => path.resolve(activeRepo().root, p));
   const has = (n) => { const i = names.indexOf(n); return !!paths[i] && existsSync(paths[i]); };
   const op = has('rebase-merge') || has('rebase-apply') ? 'rebase'
     : has('MERGE_HEAD') ? 'merge' : has('CHERRY_PICK_HEAD') ? 'cherry-pick' : has('REVERT_HEAD') ? 'revert' : null;
@@ -549,10 +614,10 @@ function stashName(v) {
   return v;
 }
 
-let writeQueue = Promise.resolve();
 function runAction(op, args) {
-  // one write at a time, in click order
-  const job = writeQueue.then(async () => {
+  // one write at a time per repo, in click order
+  const repo = activeRepo();
+  const job = repo.writeQueue.then(() => repoScope.run(repo, async () => {
     const fn = OPS[op];
     if (!fn) throw bad(`unknown action: ${op}`);
     const refs = await getRefs();
@@ -563,20 +628,18 @@ function runAction(op, args) {
       steps.push({ cmd: `git ${c.map(shellQuote).join(' ')}`, ...r });
       if (!r.ok) break;
     }
-    lastRefsSig = null; // force the next poll to re-baseline, and tell every open page now
-    broadcast('refs', {});
-    broadcast('status', {});
+    repo.lastRefsSig = null; // force the next poll to re-baseline, and tell every open page now
+    broadcast(repo, 'refs', {});
+    broadcast(repo, 'status', {});
     return { ok: steps.every((s) => s.ok), steps };
-  });
-  writeQueue = job.catch(() => {});
+  }));
+  repo.writeQueue = job.catch(() => {});
   return job;
 }
 
 const shellQuote = (s) => (/^[\w@%+=:,./{}^~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
 // ---------- live updates (SSE + polling only while someone is watching) ----------
-const clients = new Set();
-let lastRefsSig = null, lastStatusSig = null, polling = false, tick = 0;
 
 async function refsSignature() {
   const [refs, head, sym] = await Promise.all([
@@ -588,28 +651,29 @@ async function refsSignature() {
   return refs + '|' + head + '|' + sym;
 }
 
-async function poll() {
-  if (polling || clients.size === 0) return;
-  polling = true;
+async function poll(repo) {
+  if (repo.polling || repo.clients.size === 0) return;
+  repo.polling = true;
   try {
     const sig = await refsSignature();
-    if (lastRefsSig !== null && sig !== lastRefsSig) broadcast('refs', {});
-    lastRefsSig = sig;
-    if (tick++ % 2 === 0) {
+    if (repo.lastRefsSig !== null && sig !== repo.lastRefsSig) broadcast(repo, 'refs', {});
+    repo.lastRefsSig = sig;
+    if (repo.tick++ % 2 === 0) {
       const st = await git(['status', '--porcelain=v1', '-z', '--untracked-files=normal'], { allowFail: true });
-      if (lastStatusSig !== null && st !== lastStatusSig) broadcast('status', {});
-      lastStatusSig = st;
+      if (repo.lastStatusSig !== null && st !== repo.lastStatusSig) broadcast(repo, 'status', {});
+      repo.lastStatusSig = st;
     }
   } catch { /* repo may be mid-operation; try again next tick */ }
-  polling = false;
+  repo.polling = false;
 }
-setInterval(poll, 1500).unref();
+setInterval(() => { for (const repo of repos.values()) repoScope.run(repo, () => poll(repo)); }, 1500).unref();
+const watched = () => [...repos.values()].some((r) => r.clients.size > 0);
 
 // Stop by itself once nobody has had a page open for a while, so servers don't pile up.
 let lastSeen = Date.now();
 if (opts.idle > 0) {
   setInterval(() => {
-    if (clients.size > 0) { lastSeen = Date.now(); return; }
+    if (watched()) { lastSeen = Date.now(); return; }
     if (Date.now() - lastSeen > opts.idle * 60_000) {
       console.log(`gittree: no page open for ${opts.idle} min, stopping`);
       shutdown();
@@ -618,15 +682,17 @@ if (opts.idle > 0) {
 }
 
 function shutdown() {
-  broadcast('bye', {});
-  for (const res of clients) res.end();
+  for (const repo of repos.values()) {
+    broadcast(repo, 'bye', {});
+    for (const res of repo.clients) res.end();
+  }
   server.close();
   setTimeout(() => process.exit(0), 150).unref();
 }
 
-function broadcast(event, data) {
+function broadcast(repo, event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of clients) res.write(msg);
+  for (const res of repo.clients) res.write(msg);
 }
 
 // ---------- http ----------
@@ -677,12 +743,12 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-let indexHtml = null;
-async function serveIndex(res) {
-  if (!indexHtml) indexHtml = await readFile(path.join(UI_DIR, 'index.html'), 'utf8');
-  const html = indexHtml
+const htmlCache = new Map();
+async function serveHtml(res, name, { readOnly = false } = {}) {
+  if (!htmlCache.has(name)) htmlCache.set(name, await readFile(path.join(UI_DIR, name), 'utf8'));
+  const html = htmlCache.get(name)
     .replace('<meta name="gittree-token" content="">', `<meta name="gittree-token" content="${TOKEN}">`)
-    .replace('<meta name="gittree-readonly" content="">', `<meta name="gittree-readonly" content="${opts.readOnly ? '1' : ''}">`);
+    .replace('<meta name="gittree-readonly" content="">', `<meta name="gittree-readonly" content="${readOnly ? '1' : ''}">`);
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
@@ -692,67 +758,116 @@ async function serveIndex(res) {
   res.end(html);
 }
 
+function checkWrite(req) {
+  if (!tokenOk(req) || !sameOrigin(req)) throw httpError(403, 'forbidden: reload the page');
+  if (!String(req.headers['content-type'] || '').includes('application/json')) throw httpError(415, 'expected JSON');
+}
+
 const server = http.createServer(async (req, res) => {
   // Block DNS rebinding: only answer requests addressed to localhost.
   if (!hostAllowed(req)) { res.writeHead(403); res.end('forbidden host'); return; }
   lastSeen = Date.now();
   const url = new URL(req.url, 'http://localhost');
-  const q = url.searchParams;
   try {
-    if (req.method === 'POST') {
-      if (url.pathname !== '/api/action') throw httpError(404, 'not found');
-      if (!tokenOk(req) || !sameOrigin(req)) throw httpError(403, 'forbidden: reload the page');
-      if (!String(req.headers['content-type'] || '').includes('application/json')) throw httpError(415, 'expected JSON');
-      const body = await readJson(req);
-      if (body.op === 'shutdown') {
-        console.log('gittree: stopped from the page');
-        sendJson(res, 200, { ok: true, steps: [] });
-        shutdown();
-        return;
-      }
-      if (opts.readOnly) throw httpError(403, 'gittree is running with --read-only');
-      return sendJson(res, 200, await runAction(String(body.op || ''), body.args));
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'method not allowed');
-    if (url.pathname === '/api/ping') return sendJson(res, 200, { app: APP_ID, root: repoRoot, version: VERSION });
-    if (url.pathname === '/api/repo') {
-      const [refs, status] = await Promise.all([getRefs(), getStatus()]);
-      const state = await getRepoState(status);
-      return sendJson(res, 200, { app: APP_ID, version: VERSION, root: repoRoot, name: path.basename(repoRoot), readOnly: opts.readOnly, state, ...refs });
-    }
-    if (url.pathname === '/api/log') {
-      const scope = ['all', 'local', 'head', 'ref'].includes(q.get('scope')) ? q.get('scope') : 'all';
-      const skip = Math.max(0, Number(q.get('skip')) || 0);
-      const limit = Math.min(5000, Math.max(1, Number(q.get('limit')) || 400));
-      return sendJson(res, 200, await getLog({ scope, ref: q.get('ref') || '', skip, limit }));
-    }
-    if (url.pathname === '/api/commit') return sendJson(res, 200, await getCommit(q.get('hash') || ''));
-    if (url.pathname === '/api/status') {
-      const status = await getStatus();
-      return sendJson(res, 200, { ...status, state: await getRepoState(status) });
-    }
-    if (url.pathname === '/api/diff') {
-      return sendJson(res, 200, await getDiff({ hash: q.get('hash') || '', file: q.get('file'), oldPath: q.get('oldPath'), side: q.get('side') }));
-    }
-    if (url.pathname === '/api/events') {
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write('retry: 2000\n\n');
-      clients.add(res);
-      const ka = setInterval(() => res.write(': ka\n\n'), 20000);
-      req.on('close', () => { clearInterval(ka); clients.delete(res); });
+    const m = /^\/r\/([a-z0-9._-]+)(\/.*)?$/.exec(url.pathname);
+    if (!m) return await handleRoot(req, res, url);
+    const repo = repos.get(m[1]);
+    const rest = (m[2] || '/').slice(1);
+    if (!repo) {
+      if (rest.startsWith('api/')) throw httpError(404, 'this repo isn\'t open in gittree any more; run the Git tree action again');
+      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end('<!doctype html><meta charset="utf-8"><title>gittree</title><body style="font:14px system-ui;padding:24px">'
+        + '<b>gittree isn\'t showing this repo right now.</b><p>Run the Git tree action in its project, or '
+        + '<a href="../../">see the repos that are open</a>.</p>');
       return;
     }
-    if (url.pathname === '/' || url.pathname === '/index.html') return await serveIndex(res);
-    // static UI
-    const file = path.join(UI_DIR, path.normalize(url.pathname.slice(1)));
-    if (!file.startsWith(UI_DIR + path.sep)) throw httpError(404, 'not found');
-    const body = await readFile(file).catch(() => { throw httpError(404, 'not found'); });
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
-    res.end(body);
+    if (!m[2]) { res.writeHead(301, { location: `${repo.id}/` }); res.end(); return; }
+    return await repoScope.run(repo, () => handleRepo(req, res, repo, rest, url.searchParams));
   } catch (err) {
     sendJson(res, err.status || 500, { error: err.message || String(err) });
   }
 });
+
+// Requests outside /r/<id>/: the page that picks a repo, and the calls a second gittree uses to add its repo.
+async function handleRoot(req, res, url) {
+  if (req.method === 'POST') {
+    if (url.pathname !== '/api/open') throw httpError(404, 'not found: reload the page');
+    checkWrite(req);
+    const body = await readJson(req);
+    const dir = body.path;
+    if (typeof dir !== 'string' || !dir || dir.length > 4096 || dir.includes('\0')) throw bad('bad path');
+    let root;
+    try { root = await resolveRepo(path.resolve(dir)); } catch { throw bad(`not a git repository: ${dir}`); }
+    const repo = openRepo(root);
+    console.log(`gittree: opened ${root}`);
+    return sendJson(res, 200, { id: repo.id, root, path: `r/${repo.id}/` });
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'method not allowed');
+  if (url.pathname === '/api/ping') {
+    // root is the latest repo, for gittree 0.2 and older, which compare it with their own
+    return sendJson(res, 200, { app: APP_ID, version: VERSION, readOnly: opts.readOnly, root: latestRepo()?.root ?? null, repos: repoList() });
+  }
+  if (url.pathname === '/api/repos') return sendJson(res, 200, { repos: repoList() });
+  if (url.pathname === '/api/next') {
+    const repo = await nextRepo();
+    return sendJson(res, 200, { id: repo?.id ?? null });
+  }
+  if (url.pathname === '/' || url.pathname === '/index.html') return await serveHtml(res, 'open.html');
+  throw httpError(404, 'not found');
+}
+
+async function handleRepo(req, res, repo, rest, q) {
+  if (req.method === 'POST') {
+    if (rest !== 'api/action') throw httpError(404, 'not found');
+    checkWrite(req);
+    const body = await readJson(req);
+    if (body.op === 'shutdown') {
+      console.log('gittree: stopped from the page');
+      sendJson(res, 200, { ok: true, steps: [] });
+      shutdown();
+      return;
+    }
+    if (opts.readOnly) throw httpError(403, 'gittree is running with --read-only');
+    return sendJson(res, 200, await runAction(String(body.op || ''), body.args));
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') throw httpError(405, 'method not allowed');
+  if (rest === 'api/repo') {
+    const [refs, status] = await Promise.all([getRefs(), getStatus()]);
+    const state = await getRepoState(status);
+    return sendJson(res, 200, {
+      app: APP_ID, version: VERSION, root: repo.root, name: repo.name, readOnly: opts.readOnly, openRepos: repos.size, state, ...refs,
+    });
+  }
+  if (rest === 'api/log') {
+    const scope = ['all', 'local', 'head', 'ref'].includes(q.get('scope')) ? q.get('scope') : 'all';
+    const skip = Math.max(0, Number(q.get('skip')) || 0);
+    const limit = Math.min(5000, Math.max(1, Number(q.get('limit')) || 400));
+    return sendJson(res, 200, await getLog({ scope, ref: q.get('ref') || '', skip, limit }));
+  }
+  if (rest === 'api/commit') return sendJson(res, 200, await getCommit(q.get('hash') || ''));
+  if (rest === 'api/status') {
+    const status = await getStatus();
+    return sendJson(res, 200, { ...status, state: await getRepoState(status) });
+  }
+  if (rest === 'api/diff') {
+    return sendJson(res, 200, await getDiff({ hash: q.get('hash') || '', file: q.get('file'), oldPath: q.get('oldPath'), side: q.get('side') }));
+  }
+  if (rest === 'api/events') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+    res.write('retry: 2000\n\n');
+    repo.clients.add(res);
+    const ka = setInterval(() => res.write(': ka\n\n'), 20000);
+    req.on('close', () => { clearInterval(ka); repo.clients.delete(res); });
+    return;
+  }
+  if (rest === '' || rest === 'index.html') return await serveHtml(res, 'index.html', { readOnly: opts.readOnly });
+  // static UI
+  const file = path.join(UI_DIR, path.normalize(rest));
+  if (!file.startsWith(UI_DIR + path.sep)) throw httpError(404, 'not found');
+  const body = await readFile(file).catch(() => { throw httpError(404, 'not found'); });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+  res.end(body);
+}
 
 function openBrowser(url) {
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
@@ -760,58 +875,69 @@ function openBrowser(url) {
   try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* ignore */ }
 }
 
-function samePath(a, b) {
-  const norm = (p) => path.resolve(String(p));
-  return process.platform === 'win32' ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
-}
-
-// Worktrees of one repo share its common git dir.
-async function sameRepo(a, b) {
-  const commonDir = async (dir) => path.resolve(dir, (await git(['rev-parse', '--git-common-dir'], { cwd: dir })).trim());
-  try { return samePath(await commonDir(a), await commonDir(b)); } catch { return false; }
+// The port is taken. If it's a gittree, hand it this repo instead of starting a second server.
+// Returns the exit code.
+async function joinRunning(root) {
+  const base = `http://127.0.0.1:${opts.port}`;
+  const shown = `http://localhost:${opts.port}`;
+  let other = null;
+  try {
+    const j = await (await fetch(`${base}/api/ping`)).json();
+    if (j.app === APP_ID) other = j;
+  } catch { /* not ours */ }
+  if (!other) {
+    console.error(`gittree: port ${opts.port} is in use by another program; pass --port <n>`);
+    return 1;
+  }
+  if (!Array.isArray(other.repos)) { // gittree 0.2 and older: one repo per server
+    if (samePath(other.root, root)) { console.log(`gittree is already running on ${shown} (${root})`); return 0; }
+    console.error(`gittree: port ${opts.port} has an older gittree (${other.version || 'unknown version'}) showing ${other.root}, `
+      + 'which can\'t add other repos. Stop it with the power button in its toolbar, then run this again.');
+    return 1;
+  }
+  if (opts.readOnly && !other.readOnly) {
+    console.error(`gittree: the gittree on port ${opts.port} isn't read-only; pass --port <n> to start a read-only one`);
+    return 1;
+  }
+  try {
+    // The token lives in the page, like it does for the browser.
+    const page = await (await fetch(`${base}/`)).text();
+    const token = /<meta name="gittree-token" content="([^"]*)">/.exec(page)?.[1] || '';
+    const r = await fetch(`${base}/api/open`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gittree-token': token },
+      body: JSON.stringify({ path: root }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    console.log(`gittree is already running on ${shown}; showing ${root}${other.readOnly ? '  (read-only)' : ''}`);
+    console.log(`  ${shown}/${j.path}`);
+    if (opts.open) openBrowser(`${shown}/${j.path}`);
+    return 0;
+  } catch (e) {
+    console.error(`gittree: couldn't add ${root} to the gittree on port ${opts.port}: ${e.message}`);
+    return 1;
+  }
 }
 
 async function main() {
+  let root;
   try {
-    repoRoot = await resolveRepo(opts.dir);
+    root = await resolveRepo(opts.dir);
   } catch {
     console.error(`gittree: not a git repository: ${opts.dir}`);
     process.exit(1);
   }
-  server.on('error', async (err) => {
+  server.on('error', (err) => {
     if (err.code !== 'EADDRINUSE') { console.error(err); process.exit(1); }
-    // Port taken. If it's a gittree for this repo, point at it, so running the T3 action twice is harmless.
-    let other = null;
-    try {
-      const r = await fetch(`http://127.0.0.1:${opts.port}/api/ping`);
-      const j = await r.json();
-      if (j.app === APP_ID) other = j;
-    } catch { /* not ours */ }
-    if (!other) {
-      console.error(`gittree: port ${opts.port} is in use by another program; pass --port <n>`);
-      process.exit(1);
-    }
-    const url = `http://localhost:${opts.port}`;
-    if (samePath(other.root, repoRoot)) {
-      console.log(`gittree is already running on ${url} (${repoRoot})`);
-      process.exit(0);
-    }
-    // Another worktree of the same repo shares branches and history, so reuse it. A different repo is a
-    // mistake (usually one port copied into several projects' actions): the preview would show the wrong project.
-    if (await sameRepo(other.root, repoRoot)) {
-      console.log(`gittree is already running on ${url} for another worktree of this repo (${other.root}); ` +
-        `pass --port <n> to see this worktree's uncommitted changes`);
-      process.exit(0);
-    }
-    console.error(`gittree: port ${opts.port} is already used by gittree for a different repo (${other.root}); ` +
-      `pass --port <n> to run one for ${repoRoot}`);
-    process.exit(1);
+    joinRunning(root).then((code) => process.exit(code));
   });
+  const repo = openRepo(root);
   server.listen(opts.port, opts.host, () => {
     const port = server.address().port;
-    console.log(`gittree ${VERSION}  http://localhost:${port}  ->  ${repoRoot}${opts.readOnly ? '  (read-only)' : ''}`);
+    console.log(`gittree ${VERSION}  http://localhost:${port}  ->  ${root}${opts.readOnly ? '  (read-only)' : ''}`);
     console.log('Ctrl+C to stop');
-    if (opts.open) openBrowser(`http://localhost:${port}`);
+    if (opts.open) openBrowser(`http://localhost:${port}/r/${repo.id}/`);
   });
 }
 main();
