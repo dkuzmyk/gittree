@@ -66,6 +66,23 @@ const absDate = (sec) => (sec ? new Date(sec * 1000).toLocaleString() : '');
 const short = (h) => (h ? h.slice(0, 7) : '');
 
 let toastTimer;
+// ---------- theme ----------
+// 'system' follows the browser's light/dark preference; T3's server-side preview browser reports light.
+const THEMES = ['system', 'dark', 'light'];
+function applyTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  const btn = $('btnTheme');
+  if (btn) btn.title = `Theme: ${t} (t)`;
+}
+function setTheme(t) {
+  state.theme = THEMES.includes(t) ? t : 'system';
+  store.set('theme', state.theme);
+  applyTheme(state.theme);
+  toast(`Theme: ${state.theme}`, 1400);
+}
+const nextTheme = () => setTheme(THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length]);
+
 function toast(msg, ms = 2600) {
   const t = $('toast');
   t.textContent = msg;
@@ -446,6 +463,10 @@ function openPalette() {
     { label: 'Show current branch only', run: () => setScope('head') },
     { label: 'Toggle sidebar', hint: 'b', run: () => setSidebar(!state.sidebarOpen) },
     { label: 'Toggle output log', hint: 'o', run: () => openLog() },
+    ...THEMES.map((t) => ({
+      label: `Theme: ${t}`, hint: state.theme === t ? 'current' : (t === 'system' ? 'follow the browser' : ''),
+      keywords: 'appearance color mode dark light', run: () => setTheme(t),
+    })),
     { label: 'Reload', hint: 'r', run: () => loadAll({ keepCount: true }) },
     w({ label: 'Run a git command…', hint: '> args', keywords: 'console terminal raw', run: () => setTimeout(() => openPaletteWith('> '), 0) }),
     { label: 'Stop gittree server', danger: true, keywords: 'quit exit shutdown close', run: stopServer },
@@ -1239,6 +1260,9 @@ function bind() {
   });
   $('btnPalette').addEventListener('click', openPalette);
   $('btnLog').addEventListener('click', () => openLog());
+  $('btnTheme')?.addEventListener('click', nextTheme); // missing if a running server still has the old page cached
+  // another gittree tab changed it
+  window.addEventListener('storage', (e) => { if (e.key === 'gittree:theme') { state.theme = store.get('theme', 'system'); applyTheme(state.theme); } });
   $('logClose').addEventListener('click', () => openLog(false));
   $('logClear').addEventListener('click', () => { state.log = []; renderLog(); });
   $('btnStop').addEventListener('click', stopServer);
@@ -1275,6 +1299,7 @@ function bind() {
     else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); }
     else if (e.key === 'b') setSidebar(!state.sidebarOpen);
     else if (e.key === 'o') openLog();
+    else if (e.key === 't') nextTheme();
     else if (e.key === 'r') loadAll({ keepCount: true });
     else if (e.key === ':' || e.key === 'p') openPalette();
   });
@@ -1309,6 +1334,8 @@ function connectLive() {
 // ---------- boot ----------
 (async function boot() {
   if (READONLY) document.body.classList.add('readonly');
+  state.theme = store.get('theme', 'system');
+  applyTheme(state.theme);
   const saved = store.get('scope', 'all');
   state.scope = ['all', 'local', 'head'].includes(saved) ? saved : 'all';
   setSidebar(state.sidebarOpen);

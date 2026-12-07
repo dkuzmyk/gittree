@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="gittree-token" content="">
   <title>gittree</title>
+  <!-- Apply the saved theme before anything draws, so there's no flash of the wrong one. -->
+  <script>try { const t = JSON.parse(localStorage.getItem('gittree:theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* storage unavailable */ }</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='%234f9cf7' stroke-width='1.6'%3E%3Cpath d='M4 2v12M4 9c0-3 8-2 8-5'/%3E%3Ccircle cx='4' cy='12.5' r='1.6' fill='%234f9cf7'/%3E%3Ccircle cx='12' cy='3.5' r='1.6' fill='%234f9cf7'/%3E%3C/g%3E%3C/svg%3E">
   <!-- Served at / and self-contained: the app's files live under /r/<id>/. -->
   <style>

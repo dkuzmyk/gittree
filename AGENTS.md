@@ -12,7 +12,7 @@ gittree is a git graph viewer and toolbox served on localhost. Users usually ope
 - `ui/open.html`: the self-contained page at `/` that shows a spinner, asks `/api/next` which repo to show, and moves to `/r/<id>/`.
 - `ui/app.js`: the client. It covers graph lane layout (`computeLayout`), virtual scrolling (`render`), sidebar, details and changes panels, context menus, the command palette, and the output log.
 - `ui/ui.js`: the generic building blocks: `openMenu`, `dialog`, `confirmDialog`, `palette`, `splitArgs`.
-- `ui/app.css`: theme tokens, with light and dark mode via `prefers-color-scheme`.
+- `ui/app.css`: theme tokens, with light and dark mode via `prefers-color-scheme`. A `data-theme="dark"` or `"light"` attribute on `<html>` overrides it; the theme switch in `app.js` sets it, and an inline script in `index.html` and `open.html` applies the saved choice before the page draws.
 
 ## Rules
 

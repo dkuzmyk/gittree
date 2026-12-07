@@ -6,6 +6,8 @@
   <meta name="gittree-token" content="">
   <meta name="gittree-readonly" content="">
   <title>gittree</title>
+  <!-- Apply the saved theme before anything draws, so there's no flash of the wrong one. -->
+  <script>try { const t = JSON.parse(localStorage.getItem('gittree:theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { /* storage unavailable */ }</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='%234f9cf7' stroke-width='1.6'%3E%3Cpath d='M4 2v12M4 9c0-3 8-2 8-5'/%3E%3Ccircle cx='4' cy='12.5' r='1.6' fill='%234f9cf7'/%3E%3Ccircle cx='12' cy='3.5' r='1.6' fill='%234f9cf7'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="app.css">
 </head>
@@ -40,6 +42,9 @@
       <span class="search-count" id="searchCount"></span>
     </div>
     <button class="tb-btn kbd-btn" id="btnPalette" title="Commands (Ctrl/⌘+K)"><span class="kbd">⌘K</span></button>
+    <button class="icon-btn" id="btnTheme" title="Theme: system (t)" aria-label="Theme">
+      <svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></svg>
+    </button>
     <button class="icon-btn" id="btnLog" title="Output log (o)" aria-label="Output log">
       <svg viewBox="0 0 16 16" width="15" height="15"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.5l2 1.5-2 1.5M8.5 10H11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span class="dot-badge" id="logBadge" hidden></span>

@@ -39,12 +39,12 @@ Pick one. All three run the same single file, and there's nothing to build.
 
 ```sh
 cd ~/code/myrepo
-npx -y github:dkuzmyk/gittree#v0.3.0
+npx -y github:dkuzmyk/gittree#v0.3.1
 ```
 
 Then open http://localhost:4780. The `-y` skips npx's "Ok to proceed?" question.
 
-`#v0.3.0` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
+`#v0.3.1` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
 
 ### Option 2: clone it
 
@@ -58,7 +58,7 @@ Use this if you want a fixed copy, need to work offline, or want to change the c
 ### Option 3: a global `gittree` command
 
 ```sh
-npm install -g github:dkuzmyk/gittree#v0.3.0
+npm install -g github:dkuzmyk/gittree#v0.3.1
 gittree ~/code/myrepo
 ```
 
@@ -68,7 +68,7 @@ If you already have a clone, running `npm link` inside it does the same thing an
 
 | Installed with | How to update |
 | --- | --- |
-| npx | Change the tag in the command to the newer release, e.g. `#v0.3.0` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
+| npx | Change the tag in the command to the newer release, e.g. `#v0.3.1` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
 | clone | `git pull` in the gittree folder, or `git checkout <tag>` for a specific release. |
 | global | Run `npm install -g github:dkuzmyk/gittree#<tag>` with the newer tag. |
 
@@ -81,7 +81,7 @@ T3 project actions run a command in T3's terminal and can open a URL in T3's bui
 | Field | Value |
 | --- | --- |
 | Name | `Git tree` |
-| Command | `npx -y github:dkuzmyk/gittree#v0.3.0` |
+| Command | `npx -y github:dkuzmyk/gittree#v0.3.1` |
 | Preview URL | `http://localhost:4780` |
 | Open preview automatically | on |
 
@@ -91,7 +91,7 @@ If you installed gittree another way, use the matching command. The Preview URL 
 
 | Installed with | Command |
 | --- | --- |
-| npx | `npx -y github:dkuzmyk/gittree#v0.3.0` |
+| npx | `npx -y github:dkuzmyk/gittree#v0.3.1` |
 | clone (macOS, Linux, WSL) | `node ~/code/gittree/gittree.mjs` |
 | clone (Windows) | `node C:\path\to\gittree\gittree.mjs` |
 | global | `gittree` |
@@ -112,7 +112,7 @@ T3 applies the actions in `defaultProjectScripts`, in its settings file, to ever
      {
        "id": "git-tree",
        "name": "Git tree",
-       "command": "npx -y github:dkuzmyk/gittree#v0.3.0",
+       "command": "npx -y github:dkuzmyk/gittree#v0.3.1",
        "icon": "play",
        "runOnWorktreeCreate": false,
        "previewUrl": "http://localhost:4780",
@@ -135,7 +135,7 @@ T3 reads a `t3.json` file at the root of a repo and gives its actions to everyon
   "scripts": [
     {
       "name": "Git tree",
-      "command": "npx -y github:dkuzmyk/gittree#v0.3.0",
+      "command": "npx -y github:dkuzmyk/gittree#v0.3.1",
       "previewUrl": "http://localhost:4780",
       "autoOpenPreview": true
     }
@@ -185,13 +185,13 @@ There's nothing to deploy. Each teammate needs Node 18+ and git. Then either:
 >
 > Add one action, and it works in every project:
 > - Name: `Git tree`
-> - Command: `npx -y github:dkuzmyk/gittree#v0.3.0`
+> - Command: `npx -y github:dkuzmyk/gittree#v0.3.1`
 > - Preview URL: `http://localhost:4780`
 > - Open preview automatically: on
 >
 > Add it to one project under Project → Actions → Add, or to all of them at once: https://github.com/dkuzmyk/gittree#for-every-project-at-once-including-ones-you-add-later. Needs Node 18+ and git.
 
-The `#v0.3.0` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
+The `#v0.3.1` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
 
 ## Command-line options
 
@@ -242,6 +242,7 @@ Exit codes: `0` for a normal stop, or after adding the repo to a gittree that's 
 - **Uncommitted changes:** click the top row to open the changes panel. Stage, unstage or discard each file, see staged and unstaged diffs separately, commit or amend, and mark conflicted files as resolved. Stash your changes, optionally including untracked files.
 - **Merge or rebase in progress:** a banner lists the conflicted files and offers Continue, Skip or Abort.
 - **Toolbar:** Fetch, Pull (fast-forward only) and Push, with ahead/behind counts. A history menu switches between all branches, local branches and the current branch.
+- **Theme:** the half-filled circle in the toolbar (or `t`) switches between system, dark and light. "System" follows the browser's light or dark preference. Your choice is saved in that browser.
 - **Command palette** (`Ctrl/⌘+K`, or `p`): every action above, plus pull with rebase or merge, and `> args` to run any git command, e.g. `> log --stat -3`.
 - **Output log** (`o`): every git command the page ran, with its full output. It opens by itself when a command fails.
 
@@ -257,6 +258,7 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 | `/` | search (message, author, hash, branch name); `Enter` / `Shift+Enter` jump between matches |
 | `Ctrl/⌘+Enter` | commit, while typing in the commit message box |
 | `o` | output log |
+| `t` | switch theme: system, dark, light |
 | `b` | toggle the sidebar |
 | `r` | reload |
 | `Esc` | close the log / details / sidebar |
@@ -293,6 +295,7 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 | Fetch, pull or push fails right away with an SSH error | gittree never asks for passwords or passphrases. Load your key into an agent first (`ssh-add`), or set up a git credential helper for HTTPS. |
 | npx keeps running an old version | npx reuses its download for the same command. Change the tag to the newer release; see [Updating](#updating). |
 | Menus only offer view and copy items, or a message says read-only mode | The server was started with `--read-only`. |
+| The page is light and you want dark (or the other way round) | Press `t`, or click the half-filled circle in the toolbar. On "system" it follows the browser, and T3's server-side preview browser (the environment's browser) reports light. |
 
 ## Contributing
 

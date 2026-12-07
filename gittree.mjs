@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, 'ui');
 const APP_ID = 'gittree';
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 
 // ---------- args ----------
 function parseArgs(argv) {
