@@ -13,13 +13,14 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, 'ui');
 const APP_ID = 'gittree';
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 
 // ---------- args ----------
 function parseArgs(argv) {
@@ -39,7 +40,7 @@ function parseArgs(argv) {
         'usage: gittree [repoDir] [options]',
         '  --port <n>     port to listen on (default 4780)',
         '  --host <addr>  address to bind (default 127.0.0.1)',
-        '  --open         open the page in your browser',
+        '  --open         open the page in your browser (the new tab replaces one --open made before)',
         '  --read-only    disable every action that changes the repo',
         '  --idle <min>   stop after this many minutes with no page open (default 30, 0 = never)',
         '  --any-host     accept any Host header (only behind a proxy you trust)',
@@ -835,9 +836,11 @@ async function handleRepo(req, res, repo, rest, q) {
     const [refs, status] = await Promise.all([getRefs(), getStatus()]);
     const state = await getRepoState(status);
     return sendJson(res, 200, {
-      app: APP_ID, version: VERSION, root: repo.root, name: repo.name, readOnly: opts.readOnly, openRepos: repos.size, state, ...refs,
+      app: APP_ID, version: VERSION, id: repo.id, root: repo.root, name: repo.name, readOnly: opts.readOnly,
+      openRepos: repos.size, repos: repoList(), state, ...refs,
     });
   }
+  if (rest === 'api/repos') return sendJson(res, 200, { id: repo.id, repos: repoList() }); // for the repo switcher
   if (rest === 'api/log') {
     const scope = ['all', 'local', 'head', 'ref'].includes(q.get('scope')) ? q.get('scope') : 'all';
     const skip = Math.max(0, Number(q.get('skip')) || 0);
@@ -869,10 +872,25 @@ async function handleRepo(req, res, repo, rest, q) {
   res.end(body);
 }
 
+// Under WSL the browser is on the Windows side, and xdg-open usually isn't installed.
+const IS_WSL = process.platform === 'linux' && (!!process.env.WSL_DISTRO_NAME || /microsoft/i.test(os.release()));
+
+// "?opened" tells the page it's a tab this command opened, so a newer one can replace it (see app.js).
 function openBrowser(url) {
-  const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
-    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* ignore */ }
+  const target = `${url}?opened=1`; // our URLs never carry a query, and only [a-z0-9:/._-] reach cmd's start
+  const tries = process.platform === 'win32' ? [['cmd', ['/c', 'start', '', target]]]
+    : process.platform === 'darwin' ? [['open', [target]]]
+    : IS_WSL ? [['cmd.exe', ['/c', 'start', '', target]], ['/mnt/c/Windows/System32/cmd.exe', ['/c', 'start', '', target]], ['wslview', [target]]]
+    : [['xdg-open', [target]]];
+  const run = (i) => {
+    if (i >= tries.length) { console.error(`gittree: couldn't open a browser; open ${url} yourself`); return; }
+    try {
+      const child = spawn(tries[i][0], tries[i][1], { stdio: 'ignore', detached: true, windowsHide: true });
+      child.on('error', () => run(i + 1)); // not installed: try the next one
+      child.unref();
+    } catch { run(i + 1); }
+  };
+  run(0);
 }
 
 // The port is taken. If it's a gittree, hand it this repo instead of starting a second server.

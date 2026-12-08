@@ -39,12 +39,12 @@ Pick one. All three run the same single file, and there's nothing to build.
 
 ```sh
 cd ~/code/myrepo
-npx -y github:dkuzmyk/gittree#v0.3.1
+npx -y github:dkuzmyk/gittree#v0.3.2
 ```
 
 Then open http://localhost:4780. The `-y` skips npx's "Ok to proceed?" question.
 
-`#v0.3.1` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
+`#v0.3.2` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
 
 ### Option 2: clone it
 
@@ -58,7 +58,7 @@ Use this if you want a fixed copy, need to work offline, or want to change the c
 ### Option 3: a global `gittree` command
 
 ```sh
-npm install -g github:dkuzmyk/gittree#v0.3.1
+npm install -g github:dkuzmyk/gittree#v0.3.2
 gittree ~/code/myrepo
 ```
 
@@ -68,7 +68,7 @@ If you already have a clone, running `npm link` inside it does the same thing an
 
 | Installed with | How to update |
 | --- | --- |
-| npx | Change the tag in the command to the newer release, e.g. `#v0.3.1` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
+| npx | Change the tag in the command to the newer release, e.g. `#v0.3.2` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
 | clone | `git pull` in the gittree folder, or `git checkout <tag>` for a specific release. |
 | global | Run `npm install -g github:dkuzmyk/gittree#<tag>` with the newer tag. |
 
@@ -81,7 +81,7 @@ T3 project actions run a command in T3's terminal and can open a URL in T3's bui
 | Field | Value |
 | --- | --- |
 | Name | `Git tree` |
-| Command | `npx -y github:dkuzmyk/gittree#v0.3.1` |
+| Command | `npx -y github:dkuzmyk/gittree#v0.3.2` |
 | Preview URL | `http://localhost:4780` |
 | Open preview automatically | on |
 
@@ -91,7 +91,7 @@ If you installed gittree another way, use the matching command. The Preview URL 
 
 | Installed with | Command |
 | --- | --- |
-| npx | `npx -y github:dkuzmyk/gittree#v0.3.1` |
+| npx | `npx -y github:dkuzmyk/gittree#v0.3.2` |
 | clone (macOS, Linux, WSL) | `node ~/code/gittree/gittree.mjs` |
 | clone (Windows) | `node C:\path\to\gittree\gittree.mjs` |
 | global | `gittree` |
@@ -112,7 +112,7 @@ T3 applies the actions in `defaultProjectScripts`, in its settings file, to ever
      {
        "id": "git-tree",
        "name": "Git tree",
-       "command": "npx -y github:dkuzmyk/gittree#v0.3.1",
+       "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
        "icon": "play",
        "runOnWorktreeCreate": false,
        "previewUrl": "http://localhost:4780",
@@ -135,7 +135,7 @@ T3 reads a `t3.json` file at the root of a repo and gives its actions to everyon
   "scripts": [
     {
       "name": "Git tree",
-      "command": "npx -y github:dkuzmyk/gittree#v0.3.1",
+      "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
       "previewUrl": "http://localhost:4780",
       "autoOpenPreview": true
     }
@@ -152,6 +152,35 @@ Go to Project → Actions → Add, and fill in the fields from the table above.
 T3 opens the preview the moment the action starts, before gittree has had a chance to say which repo it's for. With npx, that takes a second or two. So `http://localhost:4780` shows a spinner and waits up to 8 seconds for the action, then moves to the repo's own address. Once it's there, that tab stays on that repo, even when you run the action in another project.
 
 If you open `http://localhost:4780` yourself without running the action, after a moment it lists the open repos so you can pick one. If you don't, it shows the most recently opened repo when the wait runs out.
+
+To move any gittree tab to another repo, click the repo name at the top left.
+
+### Open it in your own browser instead of T3's preview
+
+When T3 runs your projects through WSL, or on another machine, its preview pane is a browser running over there, streamed to you as a series of images. T3 lowers the stream's quality while you scroll, so the graph goes blurry until you stop. Your own browser draws the page directly and stays sharp. To have the action open gittree there:
+
+| Field | Value |
+| --- | --- |
+| Command | the command from the table above, plus `--open`, e.g. `npx -y github:dkuzmyk/gittree#v0.3.2 --open` |
+| Preview URL | leave it empty |
+
+Each run opens the project's repo in a new tab of your default browser. Under WSL, that's your Windows browser. When the action opens a newer tab, the tab it opened before closes, so you keep one gittree tab instead of collecting one per run. It stays open if it has a commit message you haven't committed yet, or a git command still running. Tabs you open yourself never close.
+
+For every project at once, use this entry in `settings.json` instead of the one [above](#for-every-project-at-once-including-ones-you-add-later):
+
+```json
+"defaultProjectScripts": [
+  {
+    "id": "git-tree",
+    "name": "Git tree",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.2 --open",
+    "icon": "play",
+    "runOnWorktreeCreate": false
+  }
+]
+```
+
+This only works when gittree runs on the computer in front of you, which includes WSL. On a remote machine, `--open` would open a browser over there, so keep the preview (see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine)).
 
 ### Worktrees
 
@@ -185,13 +214,13 @@ There's nothing to deploy. Each teammate needs Node 18+ and git. Then either:
 >
 > Add one action, and it works in every project:
 > - Name: `Git tree`
-> - Command: `npx -y github:dkuzmyk/gittree#v0.3.1`
+> - Command: `npx -y github:dkuzmyk/gittree#v0.3.2`
 > - Preview URL: `http://localhost:4780`
 > - Open preview automatically: on
 >
 > Add it to one project under Project → Actions → Add, or to all of them at once: https://github.com/dkuzmyk/gittree#for-every-project-at-once-including-ones-you-add-later. Needs Node 18+ and git.
 
-The `#v0.3.1` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
+The `#v0.3.2` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
 
 ## Command-line options
 
@@ -206,7 +235,7 @@ If a gittree is already running on the port, the new one adds `repoDir` to it, p
 | Option | Default | What it does |
 | --- | --- | --- |
 | `--port <n>`, `-p <n>` | `4780` | Port to listen on. `0` picks any free port. |
-| `--open`, `-o` | off | Open the repo's page in your default browser. |
+| `--open`, `-o` | off | Open the repo's page in your default browser (the Windows browser under WSL). A tab opened this way closes when a later `--open` opens a newer one. |
 | `--read-only` | off | Viewer only. Every action that changes a repo is refused. Stopping the server still works. |
 | `--idle <min>` | `30` | Stop after this many minutes with no page open. `0` means never. |
 | `--host <addr>` | `127.0.0.1` | Address to bind to. See [Security](#security) before you change it. |
@@ -241,6 +270,7 @@ Exit codes: `0` for a normal stop, or after adding the repo to a gittree that's 
   - worktrees: jump to its commit, copy its path
 - **Uncommitted changes:** click the top row to open the changes panel. Stage, unstage or discard each file, see staged and unstaged diffs separately, commit or amend, and mark conflicted files as resolved. Stash your changes, optionally including untracked files.
 - **Merge or rebase in progress:** a banner lists the conflicted files and offers Continue, Skip or Abort.
+- **Switch repos:** click the repo name at the top left to list every repo this gittree is showing, and pick one to switch the tab to it. The command palette also has a "Switch to …" entry for each.
 - **Toolbar:** Fetch, Pull (fast-forward only) and Push, with ahead/behind counts. A history menu switches between all branches, local branches and the current branch.
 - **Theme:** the half-filled circle in the toolbar (or `t`) switches between system, dark and light. "System" follows the browser's light or dark preference. Your choice is saved in that browser.
 - **Command palette** (`Ctrl/⌘+K`, or `p`): every action above, plus pull with rebase or merge, and `> args` to run any git command, e.g. `> log --stat -3`.
@@ -268,6 +298,7 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 - **One server, many repos.** `gittree.mjs` serves the page and a small JSON API on localhost. Each repo it knows about lives at `/r/<id>/`, where the id is the folder name plus a short hash of its path (`myrepo-1a2b3c`). The id is the same every time, so a page you reload finds its repo again after a restart, once the action has run for it.
 - **Adding a repo.** When gittree starts and its port is already taken, it asks what's there. If it's a gittree, it reads the page's secret like a browser would, posts the repo's path to `/api/open`, prints the repo's address and exits. If it's anything else, it stops with an error.
 - **Picking the repo for the preview.** The page at `/` asks the server which repo to show. If an action opened one in the last 1.5 seconds, that's the answer. Otherwise the server waits up to 8 seconds for the next one, and then falls back to the most recently opened repo. The page moves to that repo's address and stays there.
+- **Tabs that `--open` makes.** `--open` adds `?opened=1` to the address. The page drops it from the address bar, remembers it for that tab, and announces itself to other gittree tabs in the same browser. Older tabs that `--open` made then close themselves. A browser only lets a page close its own tab while the tab has a single history entry, which is why switching repos replaces the address instead of adding to the history.
 - **Live updates.** While a repo's page is open, the server checks that repo's refs every 1.5 seconds and its working tree every 3 seconds. When something changes, it tells the page through server-sent events. Repos with no page open aren't polled at all.
 - **Reads don't take locks.** Reads run with `GIT_OPTIONAL_LOCKS=0`, so the polling never takes `index.lock` while you or an agent commits.
 - **Writes run one at a time per repo.** Each action runs its git commands in order and shows them in the output log. A slow push in one repo doesn't hold up another. Local commands time out after 2 minutes, network commands after 5.
@@ -286,7 +317,7 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 | Symptom | Fix |
 | --- | --- |
 | The preview says it can't connect | The first action starts the server, and T3 can open the preview a moment before it's listening. Reload the preview. If it still fails, look at T3's terminal for the action's output and check `node --version` is 18 or newer. On a remote T3 environment, switch the tab to the environment's browser (see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine)). |
-| The preview shows another project's repo | That happens when you open `localhost:4780` without running the action, or run actions in two projects within a second or so. Run the action again in the project you want. The repo name at the top left of the page shows which repo you're looking at. |
+| The preview shows another project's repo | That happens when you open `localhost:4780` without running the action, or run actions in two projects within a second or so. Run the action again in the project you want. The repo name at the top left of the page shows which repo you're looking at; click it to switch. |
 | `gittree isn't showing this repo right now` | The server restarted and hasn't seen this repo yet. Run the action in its project, and the page reconnects. |
 | `port 4780 is in use by another program` | Something else has that port. Pass `--port <n>` and change the Preview URL to match. |
 | `port 4780 has an older gittree` | A gittree from before 0.3 is running, and it can only show one repo. Stop it with the power button in its toolbar, then run the action again. |
@@ -295,6 +326,8 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 | Fetch, pull or push fails right away with an SSH error | gittree never asks for passwords or passphrases. Load your key into an agent first (`ssh-add`), or set up a git credential helper for HTTPS. |
 | npx keeps running an old version | npx reuses its download for the same command. Change the tag to the newer release; see [Updating](#updating). |
 | Menus only offer view and copy items, or a message says read-only mode | The server was started with `--read-only`. |
+| The preview goes blurry while you scroll | T3 streams the preview from a browser running in the environment, and lowers the quality while things move. Open gittree in your own browser instead; see [Open it in your own browser](#open-it-in-your-own-browser-instead-of-t3s-preview). |
+| `--open` doesn't open a browser | On Linux it needs `xdg-open`; under WSL it uses Windows' `cmd.exe`. Either way the page's address is printed in the terminal, so you can open it yourself. |
 | The page is light and you want dark (or the other way round) | Press `t`, or click the half-filled circle in the toolbar. On "system" it follows the browser, and T3's server-side preview browser (the environment's browser) reports light. |
 
 ## Contributing

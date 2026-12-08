@@ -80,6 +80,13 @@ button, select, input { font: inherit; color: inherit; }
 }
 .icon-btn:hover { background: var(--bg-3); color: var(--fg); }
 .repo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.repo-btn {
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; min-width: 0;
+  height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); cursor: pointer;
+}
+.repo-btn svg { color: var(--fg-3); flex: none; }
+.repo-btn:hover, .repo-btn:focus-visible { background: var(--bg-3); outline: none; }
+.repo-btn:hover svg { color: var(--fg); }
 .repo-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 14em; } /* the branch pill gives way first */
 .head-pill {
   display: inline-flex; align-items: center; gap: 6px;

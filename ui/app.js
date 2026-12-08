@@ -83,6 +83,49 @@ function setTheme(t) {
 }
 const nextTheme = () => setTheme(THEMES[(THEMES.indexOf(state.theme) + 1) % THEMES.length]);
 
+// ---------- repos ----------
+// One server shows every repo it was given, each at /r/<id>/; this page is one of them.
+const parentDir = (root) => root.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2, -1)[0] || '';
+// replace(), not a new history entry, so a tab that --open made can still close itself (see claimOpenedTab).
+const goRepo = (id) => location.replace(`../${encodeURIComponent(id)}/`);
+
+async function repoMenu() {
+  let list = state.repo?.repos || [];
+  try { list = (await api('api/repos')).repos; } catch { /* go with what the last load had */ }
+  const here = state.repo?.id;
+  const items = [...list].sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({
+    label: r.name, hint: r.id === here ? 'current' : parentDir(r.root), disabled: r.id === here, action: () => goRepo(r.id),
+  }));
+  const at = $('repoBtn').getBoundingClientRect();
+  openMenu(at.left, at.bottom + 4, [{ heading: 'Open in gittree' }, ...items, 'sep', { heading: 'Run Git tree in a project to add it' }]);
+}
+
+// `gittree --open` adds ?opened=1 to the tab it opens. When it opens a newer one (the Git tree action ran in
+// another project), tabs it opened before close, so running the action again and again doesn't pile up tabs.
+// A browser lets a page close its own tab only while the tab has one history entry, hence goRepo's replace().
+// Tabs you opened yourself never close.
+function claimOpenedTab() {
+  let fresh = false;
+  let mine = false;
+  try {
+    fresh = new URLSearchParams(location.search).has('opened');
+    if (fresh) {
+      sessionStorage.setItem('gittree:opened', '1'); // survives reloads and repo switches in this tab
+      history.replaceState(null, '', location.pathname);
+    }
+    mine = sessionStorage.getItem('gittree:opened') === '1';
+  } catch { /* storage unavailable */ }
+  if (typeof BroadcastChannel === 'undefined') return;
+  const me = Math.random().toString(36).slice(2);
+  const channel = new BroadcastChannel('gittree');
+  channel.onmessage = (e) => {
+    if (e.data?.type !== 'opened' || e.data.from === me || !mine) return;
+    if (state.busy || state.commitDraft.trim() || document.querySelector('.modal-back')) return; // would lose something
+    window.close();
+  };
+  if (fresh) channel.postMessage({ type: 'opened', from: me });
+}
+
 function toast(msg, ms = 2600) {
   const t = $('toast');
   t.textContent = msg;
@@ -458,6 +501,9 @@ function openPalette() {
     w({ label: 'Stash changes…', run: stashChanges }),
     w({ label: 'Stage all changes', keywords: 'add', run: () => act('stageAll', {}, { label: 'Stage all' }) }),
     w({ label: 'Unstage all changes', run: () => act('unstageAll', {}, { label: 'Unstage all' }) }),
+    ...(state.repo.repos || []).filter((r) => r.id !== state.repo.id).map((r) => ({
+      label: `Switch to ${r.name}`, hint: parentDir(r.root), keywords: 'repo project open', run: () => goRepo(r.id),
+    })),
     { label: 'Show all branches', run: () => setScope('all') },
     { label: 'Show local branches', run: () => setScope('local') },
     { label: 'Show current branch only', run: () => setScope('head') },
@@ -766,7 +812,8 @@ function renderHeader() {
   const repo = state.repo;
   if (!repo) return;
   $('repoName').textContent = repo.name;
-  $('repoName').title = repo.root;
+  if ($('repoBtn')) $('repoBtn').title = `${repo.root}\nClick to switch repo`;
+  else $('repoName').title = repo.root; // a running server still has the old page cached
   document.title = `${repo.name} · gittree`;
   const head = repo.head;
   const b = curBranchInfo();
@@ -1259,6 +1306,7 @@ function bind() {
     pushBranch(b.name);
   });
   $('btnPalette').addEventListener('click', openPalette);
+  $('repoBtn')?.addEventListener('click', repoMenu);
   $('btnLog').addEventListener('click', () => openLog());
   $('btnTheme')?.addEventListener('click', nextTheme); // missing if a running server still has the old page cached
   // another gittree tab changed it
@@ -1334,6 +1382,7 @@ function connectLive() {
 // ---------- boot ----------
 (async function boot() {
   if (READONLY) document.body.classList.add('readonly');
+  claimOpenedTab();
   state.theme = store.get('theme', 'system');
   applyTheme(state.theme);
   const saved = store.get('scope', 'all');
