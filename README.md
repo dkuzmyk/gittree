@@ -157,7 +157,7 @@ To move any gittree tab to another repo, click the repo name at the top left.
 
 ### Open it in your own browser instead of T3's preview
 
-When T3 runs your projects through WSL, or on another machine, its preview pane is a browser running over there, streamed to you as a series of images. T3 lowers the stream's quality while you scroll, so the graph goes blurry until you stop. Your own browser draws the page directly and stays sharp. To have the action open gittree there:
+When T3 runs your projects through WSL, its preview pane is a browser running inside WSL, streamed to you as a series of images. The same goes for a remote machine when you use T3 in a web browser. T3 lowers the stream's quality while you scroll, so the graph goes blurry until you stop. Your own browser draws the page directly and stays sharp. To have the action open gittree there:
 
 | Field | Value |
 | --- | --- |
@@ -180,7 +180,7 @@ For every project at once, use this entry in `settings.json` instead of the one 
 ]
 ```
 
-This only works when gittree runs on the computer in front of you, which includes WSL. On a remote machine, `--open` would open a browser over there, so keep the preview (see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine)).
+This only works when gittree runs on the computer in front of you, which includes WSL. `--open` opens a browser on the machine the action runs on, so when you connect to T3 from another device, the tab opens on the machine you left behind. [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine) has what to use instead, and a setup that works both ways.
 
 ### Worktrees
 
@@ -188,12 +188,43 @@ Each worktree is its own entry, with its own uncommitted changes, so running the
 
 ### Remote T3 (e.g. T3 on a laptop connected to T3 on another machine)
 
-The action runs on the machine that has the repo, so gittree runs there too. T3's preview pane has two browsers:
+The action runs on the machine that has the repo, so gittree runs there too, and `localhost:4780` means that machine. Use an action with a Preview URL (the [standard one](#use-it-in-t3-code)), and how it looks depends on how you're connected:
 
-- **In the environment's browser.** This browser runs on the remote machine and streams to you, so `localhost:4780` is the remote machine and gittree works with no network setup. Use the preview tab's **Open in ⟨environment⟩'s browser** to switch a tab over. This is the one to use.
-- **On this computer** (the default). For a remote machine that T3 reaches at a private address (LAN IP, Tailscale, `.local`), T3 sends the browser to that address instead of `localhost`. gittree only listens on `127.0.0.1` and only answers requests addressed to `localhost`, so this doesn't work, on purpose (see [Security](#security)). Through T3's relay, the tab loads your own computer's `localhost`.
+- **T3 desktop app.** The preview opens on your device and reaches the remote machine's `localhost` through T3's preview tunnel, so it stays sharp and needs no setup. The tunnel is the **Allow the preview tunnel** setting for that machine, under Settings → Connections, and it's on by default. With it off, the preview streams from the remote machine, as it does in a web browser.
+- **T3 in a web browser, or on a phone.** The preview is a browser on the remote machine, streamed to you. It works, but goes blurry while you scroll.
+- **Your own browser** (desktop app only). Forward the port: in the command palette, open **Forwarded ports** and pick `localhost:4780` from that machine, or type `4780`. Then open the `localhost` address T3 says it forwarded to. gittree accepts it because the address is still `localhost`.
 
-The all-projects setting above is per T3 environment. Add it in the remote machine's `~/.t3/userdata/settings.json` too.
+Two things don't work from another device, on purpose:
+
+- `--open` opens a browser on the remote machine, not on yours.
+- The preview's **Open in system browser** button sends your browser to your own computer's `localhost`, or to the remote machine's network address. gittree only answers requests addressed to its own `localhost` (see [Security](#security)). Forward the port instead.
+
+**If you use T3 both at the machine and from other devices,** give each case its own action. gittree can't tell which device clicked an action, so a single `--open` action would open tabs on the machine even while you're away from it. Put both in that machine's `~/.t3/userdata/settings.json`:
+
+```json
+"defaultProjectScripts": [
+  {
+    "id": "git-tree",
+    "name": "Git tree",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.2 --open",
+    "icon": "play",
+    "runOnWorktreeCreate": false
+  },
+  {
+    "id": "git-tree-remote",
+    "name": "Git tree (remote)",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
+    "icon": "play",
+    "runOnWorktreeCreate": false,
+    "previewUrl": "http://localhost:4780",
+    "autoOpenPreview": true
+  }
+]
+```
+
+Use **Git tree** when you're sitting at that machine and **Git tree (remote)** from anywhere else. Both use the same gittree server, so switching between them doesn't start a second one.
+
+The all-projects setting is per T3 environment: it goes in the settings file of the machine your projects run on, not the one you connect from.
 
 ### Stopping it
 
@@ -310,13 +341,15 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 - Each run makes a random token and embeds it in the page. Every request that changes a repo, or adds one, must send it back in a header, as JSON, from the same origin. Another website open in your browser can't read the page to learn the token, so it can't drive git through gittree (cross-site request forgery). Restarting the server rotates the token.
 - Git runs without a shell (`execFile` with an argument list). Inputs are validated: branch and tag names go through `git check-ref-format`, and values that would be read as options are refused.
 - The `> args` console runs whatever git command you type, with your user's permissions. That's the point of it, but it's also why the token matters. Run with `--read-only` if you want a viewer only.
-- **Don't expose it to a network.** Anyone who can load the page gets the token, so they can run git as you. To reach gittree on another machine, use an SSH tunnel (`ssh -L 4780:localhost:4780 that-machine`) rather than `--host 0.0.0.0`. The tunnel keeps the host name as `localhost`, so it works without any flags.
+- **Don't expose it to a network.** Anyone who can load the page gets the token, so they can run git as you. To reach gittree on another machine, use T3's preview or port forwarding (see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine)), or an SSH tunnel (`ssh -L 4780:localhost:4780 that-machine`), rather than `--host 0.0.0.0`. All of these keep the host name as `localhost`, so they work without any flags.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| The preview says it can't connect | The first action starts the server, and T3 can open the preview a moment before it's listening. Reload the preview. If it still fails, look at T3's terminal for the action's output and check `node --version` is 18 or newer. On a remote T3 environment, switch the tab to the environment's browser (see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine)). |
+| The preview says it can't connect | The first action starts the server, and T3 can open the preview a moment before it's listening. Reload the preview. If it still fails, look at T3's terminal for the action's output and check `node --version` is 18 or newer. On a remote T3 environment, see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine). |
+| From another device, Git tree opens a tab on the other machine, or nothing appears | That's `--open`: it opens a browser on the machine the action runs on. From another device, use an action with a Preview URL instead; see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine). |
+| `forbidden host` | Your browser reached gittree at an address other than `localhost`, such as a LAN or Tailscale address. gittree refuses those on purpose. Use T3's preview, a forwarded port, or an SSH tunnel; see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine). |
 | The preview shows another project's repo | That happens when you open `localhost:4780` without running the action, or run actions in two projects within a second or so. Run the action again in the project you want. The repo name at the top left of the page shows which repo you're looking at; click it to switch. |
 | `gittree isn't showing this repo right now` | The server restarted and hasn't seen this repo yet. Run the action in its project, and the page reconnects. |
 | `port 4780 is in use by another program` | Something else has that port. Pass `--port <n>` and change the Preview URL to match. |
@@ -326,7 +359,7 @@ Commands never open an editor, a pager or a credential prompt, because nobody is
 | Fetch, pull or push fails right away with an SSH error | gittree never asks for passwords or passphrases. Load your key into an agent first (`ssh-add`), or set up a git credential helper for HTTPS. |
 | npx keeps running an old version | npx reuses its download for the same command. Change the tag to the newer release; see [Updating](#updating). |
 | Menus only offer view and copy items, or a message says read-only mode | The server was started with `--read-only`. |
-| The preview goes blurry while you scroll | T3 streams the preview from a browser running in the environment, and lowers the quality while things move. Open gittree in your own browser instead; see [Open it in your own browser](#open-it-in-your-own-browser-instead-of-t3s-preview). |
+| The preview goes blurry while you scroll | T3 streams the preview from a browser running in the environment, and lowers the quality while things move. Open gittree in your own browser instead; see [Open it in your own browser](#open-it-in-your-own-browser-instead-of-t3s-preview). From another device, the T3 desktop app loads the preview on your device, which stays sharp; see [Remote T3](#remote-t3-eg-t3-on-a-laptop-connected-to-t3-on-another-machine). |
 | `--open` doesn't open a browser | On Linux it needs `xdg-open`; under WSL it uses Windows' `cmd.exe`. Either way the page's address is printed in the terminal, so you can open it yourself. |
 | The page is light and you want dark (or the other way round) | Press `t`, or click the half-filled circle in the toolbar. On "system" it follows the browser, and T3's server-side preview browser (the environment's browser) reports light. |
 

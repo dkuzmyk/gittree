@@ -40,6 +40,6 @@ gittree is a git graph viewer and toolbox served on localhost. Users usually ope
 ## Releasing
 
 1. Bump the version in both `gittree.mjs` (`VERSION`) and `package.json`.
-2. Update every `#vX.Y.Z` in `README.md` (the npx and `npm install -g` commands, the action table, the `settings.json` and `t3.json` snippets, the `--open` table and snippet, and the share message) to the new tag.
+2. Update every `#vX.Y.Z` in `README.md` (the npx and `npm install -g` commands, the action table, the `settings.json` and `t3.json` snippets, the `--open` table and snippet, the two-action snippet under Remote T3, and the share message) to the new tag.
 3. Commit, then tag `vX.Y.Z` and push the commit and the tag.
 4. Create a GitHub release for the tag with a short list of what changed.
