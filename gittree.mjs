@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, 'ui');
 const APP_ID = 'gittree';
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 
 // ---------- args ----------
 function parseArgs(argv) {
@@ -34,6 +34,7 @@ function parseArgs(argv) {
     else if (a === '--any-host') out.anyHost = true;
     else if (a === '--read-only') out.readOnly = true;
     else if (a === '--idle') out.idle = Number(argv[++i]);
+    else if (a === '--stop') out.stop = true;
     else if (a === '--version' || a === '-v') { console.log(VERSION); process.exit(0); }
     else if (a === '--help' || a === '-h') {
       console.log([
@@ -43,6 +44,7 @@ function parseArgs(argv) {
         '  --open         open the page in your browser (the new tab replaces one --open made before)',
         '  --read-only    disable every action that changes the repo',
         '  --idle <min>   stop after this many minutes with no page open (default 30, 0 = never)',
+        '  --stop         stop the gittree running on the port, with every repo it shows, then exit',
         '  --any-host     accept any Host header (only behind a proxy you trust)',
       ].join('\n'));
       process.exit(0);
@@ -823,7 +825,7 @@ async function handleRepo(req, res, repo, rest, q) {
     checkWrite(req);
     const body = await readJson(req);
     if (body.op === 'shutdown') {
-      console.log('gittree: stopped from the page');
+      console.log(body.from === 'cli' ? 'gittree: stopped by gittree --stop' : 'gittree: stopped from the page');
       sendJson(res, 200, { ok: true, steps: [] });
       shutdown();
       return;
@@ -938,7 +940,50 @@ async function joinRunning(root) {
   }
 }
 
+// --stop: ask the gittree on the port to shut down, the same request its power button sends.
+// Returns the exit code.
+async function stopRunning() {
+  const base = `http://127.0.0.1:${opts.port}`;
+  // A free port can refuse or just hang (WSL's mirrored networking), so give up quickly either way.
+  const ping = (ms) => fetch(`${base}/api/ping`, { signal: AbortSignal.timeout(ms) });
+  let res;
+  try { res = await ping(3000); } catch {
+    console.log(`gittree: no gittree is running on port ${opts.port}`);
+    return 0;
+  }
+  const other = await res.json().then((j) => (j?.app === APP_ID ? j : null), () => null);
+  if (!other) {
+    console.error(`gittree: port ${opts.port} is in use by another program, not gittree`);
+    return 1;
+  }
+  // 0.3 and later serve each repo under r/<id>/; 0.2 served its one repo at the root.
+  const repos = Array.isArray(other.repos) ? other.repos : null;
+  const action = repos ? (repos[0] && `${base}/r/${repos[0].id}/api/action`) : `${base}/api/action`;
+  try {
+    if (!action) throw new Error('it has no repo open to send the request through');
+    const page = await (await fetch(`${base}/`)).text(); // the token lives in the page, like it does for the browser
+    const token = /<meta name="gittree-token" content="([^"]*)">/.exec(page)?.[1] || '';
+    const r = await fetch(action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gittree-token': token },
+      body: JSON.stringify({ op: 'shutdown', from: 'cli' }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  } catch (e) {
+    console.error(`gittree: couldn't stop the gittree on port ${opts.port}: ${e.message}`);
+    return 1;
+  }
+  for (let i = 0; i < 20; i++) { // it exits a moment after answering
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    try { await ping(300); } catch { break; }
+  }
+  const what = repos ? `${repos.length} repo${repos.length === 1 ? '' : 's'}` : other.root;
+  console.log(`gittree: stopped the server on port ${opts.port} (${what})`);
+  return 0;
+}
+
 async function main() {
+  if (opts.stop) process.exit(await stopRunning());
   let root;
   try {
     root = await resolveRepo(opts.dir);

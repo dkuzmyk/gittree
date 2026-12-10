@@ -8,7 +8,7 @@ A small git graph viewer and toolbox that runs as a local web page. It shows bra
 - **One action for every project.** All your repos share one port. Run the T3 action in any project and the preview shows that project's repo. See [Use it in T3 Code](#use-it-in-t3-code).
 - **Live.** New commits, branch moves and working-tree edits show up within a few seconds, including ones made by agents or other tools.
 - **Safe by default.** It binds to `127.0.0.1` only. Every request that changes a repo has to carry a per-run secret (see [Security](#security)). Destructive actions ask first.
-- **Doesn't pile up.** One server covers every repo. Stop it from the page, or let it exit by itself after 30 minutes with no page open.
+- **Doesn't pile up.** One server covers every repo. Stop it from the page or with `gittree --stop`, or let it exit by itself after 30 minutes with no page open.
 - **Skips T3's internal refs.** "All branches" means branches, remotes and tags. It leaves out T3's `refs/t3/*` checkpoint commits and the stash.
 
 ## Contents
@@ -39,12 +39,12 @@ Pick one. All three run the same single file, and there's nothing to build.
 
 ```sh
 cd ~/code/myrepo
-npx -y github:dkuzmyk/gittree#v0.3.2
+npx -y github:dkuzmyk/gittree#v0.3.3
 ```
 
 Then open http://localhost:4780. The `-y` skips npx's "Ok to proceed?" question.
 
-`#v0.3.2` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
+`#v0.3.3` picks the release. The latest one is on the [releases page](https://github.com/dkuzmyk/gittree/releases). Without a tag, npx takes whatever is on `main` the first time and then keeps reusing that copy without checking GitHub again.
 
 ### Option 2: clone it
 
@@ -58,7 +58,7 @@ Use this if you want a fixed copy, need to work offline, or want to change the c
 ### Option 3: a global `gittree` command
 
 ```sh
-npm install -g github:dkuzmyk/gittree#v0.3.2
+npm install -g github:dkuzmyk/gittree#v0.3.3
 gittree ~/code/myrepo
 ```
 
@@ -68,7 +68,7 @@ If you already have a clone, running `npm link` inside it does the same thing an
 
 | Installed with | How to update |
 | --- | --- |
-| npx | Change the tag in the command to the newer release, e.g. `#v0.3.2` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
+| npx | Change the tag in the command to the newer release, e.g. `#v0.3.3` to `#v0.4.0`. If you left the tag off, delete the `_npx` folder inside npm's cache (`npm config get cache` prints where that is), and the next run downloads the latest `main`. |
 | clone | `git pull` in the gittree folder, or `git checkout <tag>` for a specific release. |
 | global | Run `npm install -g github:dkuzmyk/gittree#<tag>` with the newer tag. |
 
@@ -81,7 +81,7 @@ T3 project actions run a command in T3's terminal and can open a URL in T3's bui
 | Field | Value |
 | --- | --- |
 | Name | `Git tree` |
-| Command | `npx -y github:dkuzmyk/gittree#v0.3.2` |
+| Command | `npx -y github:dkuzmyk/gittree#v0.3.3` |
 | Preview URL | `http://localhost:4780` |
 | Open preview automatically | on |
 
@@ -91,7 +91,7 @@ If you installed gittree another way, use the matching command. The Preview URL 
 
 | Installed with | Command |
 | --- | --- |
-| npx | `npx -y github:dkuzmyk/gittree#v0.3.2` |
+| npx | `npx -y github:dkuzmyk/gittree#v0.3.3` |
 | clone (macOS, Linux, WSL) | `node ~/code/gittree/gittree.mjs` |
 | clone (Windows) | `node C:\path\to\gittree\gittree.mjs` |
 | global | `gittree` |
@@ -112,7 +112,7 @@ T3 applies the actions in `defaultProjectScripts`, in its settings file, to ever
      {
        "id": "git-tree",
        "name": "Git tree",
-       "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
+       "command": "npx -y github:dkuzmyk/gittree#v0.3.3",
        "icon": "play",
        "runOnWorktreeCreate": false,
        "previewUrl": "http://localhost:4780",
@@ -135,7 +135,7 @@ T3 reads a `t3.json` file at the root of a repo and gives its actions to everyon
   "scripts": [
     {
       "name": "Git tree",
-      "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
+      "command": "npx -y github:dkuzmyk/gittree#v0.3.3",
       "previewUrl": "http://localhost:4780",
       "autoOpenPreview": true
     }
@@ -161,7 +161,7 @@ When T3 runs your projects through WSL, its preview pane is a browser running in
 
 | Field | Value |
 | --- | --- |
-| Command | the command from the table above, plus `--open`, e.g. `npx -y github:dkuzmyk/gittree#v0.3.2 --open` |
+| Command | the command from the table above, plus `--open`, e.g. `npx -y github:dkuzmyk/gittree#v0.3.3 --open` |
 | Preview URL | leave it empty |
 
 Each run opens the project's repo in a new tab of your default browser. Under WSL, that's your Windows browser. When the action opens a newer tab, the tab it opened before closes, so you keep one gittree tab instead of collecting one per run. It stays open if it has a commit message you haven't committed yet, or a git command still running. Tabs you open yourself never close.
@@ -173,7 +173,7 @@ For every project at once, use this entry in `settings.json` instead of the one 
   {
     "id": "git-tree",
     "name": "Git tree",
-    "command": "npx -y github:dkuzmyk/gittree#v0.3.2 --open",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.3 --open",
     "icon": "play",
     "runOnWorktreeCreate": false
   }
@@ -206,14 +206,14 @@ Two things don't work from another device, on purpose:
   {
     "id": "git-tree",
     "name": "Git tree",
-    "command": "npx -y github:dkuzmyk/gittree#v0.3.2 --open",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.3 --open",
     "icon": "play",
     "runOnWorktreeCreate": false
   },
   {
     "id": "git-tree-remote",
     "name": "Git tree (remote)",
-    "command": "npx -y github:dkuzmyk/gittree#v0.3.2",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.3",
     "icon": "play",
     "runOnWorktreeCreate": false,
     "previewUrl": "http://localhost:4780",
@@ -228,11 +228,25 @@ The all-projects setting is per T3 environment: it goes in the settings file of 
 
 ### Stopping it
 
-- Click the power button at the right end of the toolbar. That stops the whole server, including any other repos it's showing; the confirmation tells you how many.
-- Or press Ctrl+C in the terminal of the project that started the server.
-- Or just close the previews. gittree stops by itself after 30 minutes with no page open.
+There's one gittree server for all your projects, not one per project. The first project to run the action starts it, and every project after that adds its repo to the same server. Stopping it stops it for every repo.
 
-Run the action again to start it back up. The server lives in the terminal of the first project that ran the action, so closing that terminal stops it for every repo.
+- Click the power button at the right end of the toolbar, or pick "Stop gittree server" in the command palette. The confirmation tells you how many other repos it's showing.
+- Or run `gittree --stop` (or the command you start gittree with, plus `--stop`). It works from any folder, and the page shows "gittree stopped". To get it as a T3 action, add this next to the Git tree entry in `defaultProjectScripts`:
+
+  ```json
+  {
+    "id": "git-tree-stop",
+    "name": "Stop Git tree",
+    "command": "npx -y github:dkuzmyk/gittree#v0.3.3 --stop",
+    "icon": "configure",
+    "runOnWorktreeCreate": false
+  }
+  ```
+
+- Or press Ctrl+C in the terminal of the project that started the server, or close that terminal.
+- Or just close the pages. gittree stops by itself after 30 minutes with no page open.
+
+Run the action again to start it back up.
 
 ## Share it with your team
 
@@ -245,13 +259,13 @@ There's nothing to deploy. Each teammate needs Node 18+ and git. Then either:
 >
 > Add one action, and it works in every project:
 > - Name: `Git tree`
-> - Command: `npx -y github:dkuzmyk/gittree#v0.3.2`
+> - Command: `npx -y github:dkuzmyk/gittree#v0.3.3`
 > - Preview URL: `http://localhost:4780`
 > - Open preview automatically: on
 >
 > Add it to one project under Project → Actions → Add, or to all of them at once: https://github.com/dkuzmyk/gittree#for-every-project-at-once-including-ones-you-add-later. Needs Node 18+ and git.
 
-The `#v0.3.2` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
+The `#v0.3.3` in the command keeps everyone on the same version. When there's a new release, share the command with the new tag.
 
 ## Command-line options
 
@@ -269,6 +283,7 @@ If a gittree is already running on the port, the new one adds `repoDir` to it, p
 | `--open`, `-o` | off | Open the repo's page in your default browser (the Windows browser under WSL). A tab opened this way closes when a later `--open` opens a newer one. |
 | `--read-only` | off | Viewer only. Every action that changes a repo is refused. Stopping the server still works. |
 | `--idle <min>` | `30` | Stop after this many minutes with no page open. `0` means never. |
+| `--stop` | | Stop the gittree running on the port (with `--port`, that port), including every repo it shows, then exit. Doesn't need a repo. |
 | `--host <addr>` | `127.0.0.1` | Address to bind to. See [Security](#security) before you change it. |
 | `--any-host` | off | Accept requests addressed to any host name, not only `localhost`. Use it only behind a reverse proxy you trust. |
 | `--version`, `-v` | | Print the version and exit. |
@@ -280,9 +295,10 @@ Examples:
 gittree                                 # the repo in the current directory, on :4780
 gittree ~/code/myrepo --open            # add another repo and open its page
 gittree --read-only --port 4790         # a separate read-only viewer
+gittree --stop                          # stop the server on :4780, for every repo
 ```
 
-Exit codes: `0` for a normal stop, or after adding the repo to a gittree that's already running. `1` when the folder isn't a git repo, the port is taken by another program or by a gittree older than 0.3, or you asked for `--read-only` and the running gittree isn't read-only. `2` for a bad option value.
+Exit codes: `0` for a normal stop, after adding the repo to a gittree that's already running, or after `--stop` stopped a gittree or found none running. `1` when the folder isn't a git repo, the port is taken by another program or by a gittree older than 0.3, you asked for `--read-only` and the running gittree isn't read-only, or `--stop` couldn't stop what's on the port. `2` for a bad option value.
 
 ## What you can do
 
